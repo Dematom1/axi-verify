@@ -24,6 +24,7 @@ jobs:
     permissions: {}
     outputs:
       run: ${{ steps.calendar.outputs.run }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - id: calendar
         shell: bash
@@ -38,7 +39,10 @@ jobs:
 
   release:
     needs: gate
-    if: ${{ needs.gate.outputs.run == 'true' }}
+    # Re-running only failed jobs retains a successful calendar result from an earlier attempt.
+    if: >-
+      ${{ needs.gate.outputs.run == 'true' &&
+          (github.event_name == 'workflow_dispatch' || needs.gate.outputs.attempt == github.run_attempt) }}
     uses: Dematom1/argocd-axi/.github/workflows/merge-release.yml@c3f05ff90a721d65f0736021369ebb9204254ed0
     with:
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}

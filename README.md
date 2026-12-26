@@ -195,7 +195,9 @@ The package CI runs tests, historical static and runtime proofs, and an installe
 
 ## Release
 
-Merging the release-please PR tags the release and runs a publish job that stages the packed tarball with `npm stage publish --provenance`. A maintainer approves the stage with `npm --auth-type=web stage approve <id>`. Weekly merge runs through `weekly-release.yml`.
+The **Release merge** workflow (`weekly-release.yml`) checks the calendar every Monday at 08:00 UTC. Only the first Monday of the month can trigger a scheduled merge. A blocked release PR fails the run; no eligible PR is a successful no-op. To inspect eligibility on any day, run the workflow manually from `main`. Keep `dry-run` enabled (the default) to inspect without merging, or disable it to request a merge.
+
+Merging the release-please PR tags the release and runs a publish job that stages the packed tarball with `npm stage publish --provenance`. A maintainer approves the stage with `npm --auth-type=web stage approve <id>`.
 
 Before the first publish, operations must configure:
 

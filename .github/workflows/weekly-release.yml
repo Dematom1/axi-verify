@@ -1,8 +1,9 @@
-name: Weekly release merge
+name: Release merge
 
 on:
   schedule:
-    - cron: "0 8 * * 1" # Monday 08:00 UTC; GitHub may delay scheduled runs.
+    # Cron combines restricted weekday and day-of-month fields with OR, not AND.
+    - cron: "0 8 * * 1" # Monday 08:00 UTC
   workflow_dispatch:
     inputs:
       dry-run:
@@ -17,8 +18,32 @@ permissions:
   statuses: read
 
 jobs:
+  gate:
+    name: First Monday or manual dispatch
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      run: ${{ steps.calendar.outputs.run }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - id: calendar
+        shell: bash
+        run: |
+          # Check the weekday too: a delayed run or rerun can land on another day.
+          today=$(date -u +%u-%d)
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch || $today == 1-0[1-7] ]]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          fi
+
   release:
-    uses: Dematom1/argocd-axi/.github/workflows/merge-release.yml@9240260f8fa15569356b98588ce771c2c6c9d7e6
+    needs: gate
+    # Re-running only failed jobs retains a successful calendar result from an earlier attempt.
+    if: >-
+      ${{ needs.gate.outputs.run == 'true' &&
+          (github.event_name == 'workflow_dispatch' || needs.gate.outputs.attempt == github.run_attempt) }}
+    uses: Dematom1/argocd-axi/.github/workflows/merge-release.yml@c3f05ff90a721d65f0736021369ebb9204254ed0
     with:
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
     secrets:

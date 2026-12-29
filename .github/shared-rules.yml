@@ -1,0 +1,5 @@
+# Settings for the Shared rules check:
+# https://github.com/Dematom1/oss-workflows/blob/main/shared-rules/README.md
+test_commands:
+  - run: npm test
+    files: ["tests/*.test.mjs"]

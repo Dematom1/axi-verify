@@ -197,13 +197,16 @@ The package CI runs tests, historical static and runtime proofs, and an installe
 
 The **Release merge** workflow (`weekly-release.yml`) checks the calendar every Monday at 08:00 UTC. Only the first Monday of the month can trigger a scheduled merge. A blocked release PR fails the run; no eligible PR is a successful no-op.
 
-To retry a scheduled merge, choose **Re-run all jobs** so the calendar check runs again. The merge job skips a scheduled retry that reuses an earlier calendar result. To inspect eligibility on any day, run the workflow manually from `main`. Keep `dry-run` enabled (the default) to inspect without merging, or disable it to request a merge.
+Runs on any ref other than `main` do nothing. To retry a scheduled merge, choose **Re-run all jobs** so the calendar check runs again. The merge job skips a scheduled retry that reuses an earlier calendar result. To inspect eligibility on any day, run the workflow manually from `main`. Keep `dry-run` enabled (the default) to inspect without merging, or disable it to request a merge. A dry run reads with the workflow's own token and never reaches the release App key.
+
+The merge step is the `merge-release` action from `Dematom1/argocd-axi`, pinned to a full commit SHA. Each job that uses the release App mints its own short-lived token for this repository.
 
 Merging the release-please PR tags the release and runs a publish job that stages the packed tarball with `npm stage publish --provenance`. A maintainer approves the stage with `npm --auth-type=web stage approve <id>`.
 
 Before the first publish, operations must configure:
 
-- Repository secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`, for the release GitHub App (Contents and Pull requests read/write, installed on this repository).
+- The `trusted-main-automation` GitHub environment, admitting only `main`, holding the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` for the release GitHub App (Contents and Pull requests read/write, installed on this repository).
+- The repository variable `RELEASE_APP_BOT_LOGIN`, the exact login of that App's bot user.
 - The `npm-publish` GitHub environment, which the publish job declares.
 - An npm trusted publisher for `axi-verify`: owner `Dematom1`, repository `axi-verify`, workflow `release-please.yml`, environment `npm-publish`.
 

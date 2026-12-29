@@ -1,0 +1,75 @@
+// Intent: the release App private key is read only by a commit-pinned token step
+// of a job in the main-only Environment, and only its short-lived token travels.
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { test } from "node:test";
+import YAML from "yaml";
+
+const root = new URL("../.github/workflows/", import.meta.url);
+const workflows = await Promise.all((await readdir(root))
+  .filter((name) => /\.ya?ml$/i.test(name))
+  .map(async (file) => ({ ...YAML.parse(await readFile(new URL(file, root), "utf8")), file })));
+
+const strings = (value) => (typeof value === "string" ? [value]
+  : value && typeof value === "object" ? Object.values(value).flatMap(strings) : []);
+const PINNED_MINT = /^actions\/create-github-app-token@[0-9a-f]{40}$/;
+const KEY = "${{ secrets.RELEASE_APP_PRIVATE_KEY }}";
+
+test("no workflow forwards secrets to a called workflow or reads them indirectly", () => {
+  for (const workflow of workflows) {
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      assert.equal(job.secrets, undefined, `${workflow.file} ${id} passes secrets to a called workflow`);
+    }
+    for (const text of strings(workflow)) {
+      assert.doesNotMatch(text, /toJSON\(\s*secrets|secrets\s*(\[|\.\*)/i, workflow.file);
+    }
+  }
+});
+
+test("the release key is read only by pinned token steps in protected jobs, whose token a named step uses", () => {
+  const holders = [];
+  for (const workflow of workflows) {
+    const readsKey = (value) => strings(value).some((text) => /RELEASE_APP_PRIVATE_KEY/i.test(text));
+    const { jobs, file, ...rest } = workflow;
+    assert.ok(!readsKey(rest), `${file} reads the key outside a job step`);
+    for (const [id, job] of Object.entries(jobs)) {
+      const { steps = [], ...settings } = job;
+      assert.ok(!readsKey(settings), `${file} ${id} reads the key outside a step`);
+      for (const [index, step] of steps.entries()) {
+        if (!readsKey(step)) continue;
+        const where = `${file} ${id}`;
+        holders.push(where);
+        const { with: inputs, ...other } = step;
+        const { "private-key": key, ...otherInputs } = inputs;
+        assert.match(step.uses, PINNED_MINT, where);
+        assert.equal(key, KEY, where);
+        assert.ok(!readsKey(other) && !readsKey(otherInputs), `${where} reads the key twice`);
+        assert.equal(inputs["app-id"], "${{ secrets.RELEASE_APP_ID }}", where);
+        assert.equal(job.environment, "trusted-main-automation", where);
+        for (const event of Object.keys(workflow.on)) {
+          assert.ok(["push", "schedule", "workflow_dispatch"].includes(event), `${file} can be triggered by ${event}`);
+        }
+        const token = `\${{ steps.${step.id}.outputs.token }}`;
+        const user = steps.slice(index + 1).find((next) => strings(next.with).includes(token));
+        assert.ok(step.name && user?.name, `${where} needs a named token step and a named user`);
+        for (const item of [job, step, user]) assert.equal(item["continue-on-error"], undefined, where);
+      }
+    }
+  }
+  assert.deepEqual(holders.sort(), ["release-please.yml release-please", "weekly-release.yml release"]);
+});
+
+test("every release token is limited to this repository and to contents and pull request writes", () => {
+  const mints = workflows.flatMap((workflow) => Object.values(workflow.jobs)
+    .flatMap((job) => job.steps ?? [])
+    .filter((step) => step.uses?.startsWith("actions/create-github-app-token@")));
+  assert.equal(mints.length, 2);
+  for (const { with: inputs } of mints) {
+    const { "app-id": _id, "private-key": _key, owner, repositories, ...permissions } = inputs;
+    assert.deepEqual(permissions, { "permission-contents": "write", "permission-pull-requests": "write" });
+    // Neither input, or both naming this repository: any other shape widens the token.
+    assert.deepEqual([owner, repositories], owner === undefined
+      ? [undefined, undefined]
+      : ["${{ github.repository_owner }}", "${{ github.event.repository.name }}"]);
+  }
+});

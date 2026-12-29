@@ -31,10 +31,17 @@ test("release policy: every event, ref, dry-run choice, day and attempt routes t
   const days = [
     ["2026-06-01T08:00:00Z", true], // first Monday
     ["2026-06-02T00:01:00Z", false], // Tuesday in the first week
+    ["2026-06-08T08:00:00Z", false], // second Monday, the first day past the range
     ["2026-12-07T08:05:28Z", true], // a delayed first Monday
     ["2026-12-14T08:06:09Z", false], // second Monday
   ];
   const events = [["schedule", null], ["workflow_dispatch", true], ["workflow_dispatch", false]];
+  assert.deepEqual(workflow.on.schedule, [{ cron: "0 8 * * 1" }]);
+  const { type, default: dryRunDefault } = workflow.on.workflow_dispatch.inputs["dry-run"];
+  assert.deepEqual([type, dryRunDefault], ["boolean", true]);
+  assert.deepEqual(workflow.jobs.gate.outputs, { run: "${{ steps.calendar.outputs.run }}", attempt: "${{ github.run_attempt }}" });
+  // [attempt that ran the gate, current attempt]: a re-run of failed jobs keeps the older gate result.
+  const attempts = [["1", "1"], ["2", "2"], ["1", "2"]];
   const refs = ["refs/heads/main", "refs/heads/Main", "refs/heads/feature", "refs/tags/v0.2.0"];
   let cases = 0;
   for (const [event, dryRun] of events) {
@@ -45,28 +52,28 @@ test("release policy: every event, ref, dry-run choice, day and attempt routes t
           env: { GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_OUTPUT: output, epoch: String(Date.parse(instant) / 1000), TZ: "Pacific/Honolulu" },
         });
         const run = (await readFile(output, "utf8")).match(/^run=(.*)$/m)[1];
-        for (const attempt of ["1", "2"]) {
+        for (const [gateAttempt, attempt] of attempts) {
           cases += 1;
           const context = {
             github: { event_name: event, ref, run_attempt: attempt },
-            needs: { gate: { outputs: { run, attempt: "1" } } },
+            needs: { gate: { outputs: { run, attempt: gateAttempt } } },
             inputs: { "dry-run": dryRun },
           };
           const main = ref === "refs/heads/main";
           const expected = {
             preview: main && event === "workflow_dispatch" && dryRun === true,
-            release: main && ((event === "schedule" && firstMonday && attempt === "1") || (event === "workflow_dispatch" && dryRun === false)),
+            release: main && ((event === "schedule" && firstMonday && gateAttempt === attempt) || (event === "workflow_dispatch" && dryRun === false)),
           };
           assert.deepEqual(
             { preview: condition(workflow.jobs.preview.if, context), release: condition(workflow.jobs.release.if, context) },
             expected,
-            `${event} dry-run=${dryRun} on ${ref} at ${instant}, attempt ${attempt}`,
+            `${event} dry-run=${dryRun} on ${ref} at ${instant}, gate attempt ${gateAttempt}, attempt ${attempt}`,
           );
         }
       }
     }
   }
-  assert.equal(cases, 96);
+  assert.equal(cases, 180);
 });
 
 test("release policy: a dry run asks the merge action to inspect, a real run to merge, and both wait their turn", () => {

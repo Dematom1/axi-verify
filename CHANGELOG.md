@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/Dematom1/axi-verify/compare/axi-verify-v0.2.0...axi-verify-v0.2.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* run terminal checks from paths with spaces ([6fe89ab](https://github.com/Dematom1/axi-verify/commit/6fe89ab7a36fe6d7e8bc0341cb67239dccb2ff07))
+
 ## [0.2.0](https://github.com/Dematom1/axi-verify/compare/axi-verify-v0.1.0...axi-verify-v0.2.0) (2026-11-11)
 
 
